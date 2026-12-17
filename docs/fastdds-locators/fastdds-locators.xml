@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  FastDDS 多网卡配置：调大每个远端实体的单播定位器数量上限。
+
+  FastDDS 默认 max_unicast_locators = 4。当主机上的网络接口较多
+  （例如 SHM + 多个物理/虚拟网卡）时，超出上限的网卡地址不会被写入
+  SPDP 发现包。对端只能按已通告的地址回送端点发现和用户数据，
+  如果实际通信的网卡不在其中，本机就看不到对端的话题/节点。
+
+  调大该上限后全部网络接口都会通告；不限制网卡，WiFi / 虚拟网卡 /
+  SHM 均保持原样。接口数量更多时可继续调大。
+-->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <participant profile_name="multi_nic_locators" is_default_profile="true">
+    <rtps>
+      <allocation>
+        <remote_locators>
+          <max_unicast_locators>8</max_unicast_locators>
+        </remote_locators>
+      </allocation>
+    </rtps>
+  </participant>
+</profiles>
