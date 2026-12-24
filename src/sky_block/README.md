@@ -122,13 +122,59 @@ URDF 里声明 4 个 joint，`joint_state_broadcaster` 会把它们发布到 `/j
 | RELEASE_SKY | `kReleaseSky` |
 
 FSM 按 `kActionPlan[action][plan_index_]` 驱动，当前 `kActionPlanLength` 全为 1。
-后续要做组合动作（例如「取球」= 护球 → 夹球 → 抬球），只需在 `SkyBlockAction`
-里加动作、在表里填多个状态并把长度改成 3，FSM 和控制器逻辑不用改。
 
 - 单步动作不限制起始状态：空闲时允许请求任意姿态，由上层保证顺序。
 - 动作执行期间 `busy_` 为真，新的 goal 一律拒绝。
 - 动作超时后会清掉 `action_status_`，FSM 停在当前姿态。
 - 初始状态为 `kInit`，控制器激活后会立即把机构驱动到收纳位。
+
+### 扩展到多步动作
+
+以新增组合动作 `PICK_BALL`（护球 → 夹球 → 抬球）为例，改三处：
+
+1. `sky_block_msgs/action/Command.action` 增加常量：
+
+   ```action
+   uint8 PICK_BALL=8
+   ```
+
+2. `SkyBlockAction` 枚举在 `kReleaseSky` 后追加（值必须与 action 常量一致）：
+
+   ```cpp
+   enum class SkyBlockAction : uint8_t
+   {
+       kInit = 0,
+       ...
+       kReleaseSky,
+       kPickBall,
+       kCount
+   };
+   ```
+
+3. `kActionPlan` / `kActionPlanLength` 填多步：
+
+   ```cpp
+   static constexpr uint8_t kActionPlan[kActionCount][kMaxActionSteps] = {
+       ...
+       {static_cast<uint8_t>(SkyBlockStatus::kGuardBall),
+        static_cast<uint8_t>(SkyBlockStatus::kGripBall),
+        static_cast<uint8_t>(SkyBlockStatus::kLiftBall)},   // PICK_BALL
+   };
+   static constexpr uint8_t kActionPlanLength[kActionCount] = {
+       1, 1, 1, 1, 1, 1, 1, 1,
+       3,  // PICK_BALL
+   };
+   ```
+
+`SkyBlockFsm` 和 `HandleGoal()` 不需要改，会自动按表走完三步。
+
+注意：
+
+- `Command.action` 的常量值与 `SkyBlockAction` 枚举值必须一致，FSM 用 `goal->status` 直接索引 `kActionPlan`；
+- `kActionPlanLength` 要同步增加元素，少写会默认 0，长度为 0 的动作会立即完成；
+- 步数不能超过 `kMaxActionSteps`（当前 4），超过要调大；
+- 超时仍是整条 action 的 `command_timeout`（20s），多步动作可能需要调大；
+- `busy_` 仍然保证同一时间只执行一个 action，执行期间新 goal 会被拒绝。
 
 ## 到位判定
 
